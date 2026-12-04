@@ -10,12 +10,12 @@ const { FocusTracker, WorkState } = require('./tracker');
 const { createTrayIconPng } = require('./trayIcon');
 const { resolveLocale } = require('./i18n');
 
-const BASE_SHADOW_PAD = 14;
+const BASE_SHADOW_PAD = 2;
 const BASE_CARD_W = 328;
-const BASE_CARD_H = 376;
+const BASE_CARD_H = 364;
 const BASE_TUNE_H = 114;
 const BASE_DRAWER_H = 166;
-const BASE_PILL_PAD = 10;
+const BASE_PILL_PAD = 2;
 const BASE_PILL_W = 162;
 const BASE_PILL_H = 38;
 const SCREEN_MARGIN = 18;
@@ -30,12 +30,22 @@ let tray = null;
 let tracker = null;
 let tickInterval = null;
 let strings = resolveLocale('en');
+let isQuitting = false;
+let lastTrayClickAt = 0;
 
 let settingsOpen = false;
 let drawerOpen = false;
 
 let dragState = null;
 let resizeState = null;
+let animTimer = null;
+
+function cancelBoundsAnim() {
+  if (animTimer) {
+    clearInterval(animTimer);
+    animTimer = null;
+  }
+}
 
 function linuxDesktopEntryPath() {
   return path.join(os.homedir(), '.config', 'autostart', 'minipomodoro.desktop');
@@ -96,14 +106,14 @@ function setAutostartEnabled(enabled) {
 function computeOuterSize(scale = tracker.data.scale, collapsed = tracker.data.collapsed) {
   const s = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
   if (collapsed) {
-    const pad = Math.round(BASE_PILL_PAD * s);
+    const pad = Math.max(1, Math.round(BASE_PILL_PAD * s));
     return {
       width: Math.round(BASE_PILL_W * s) + pad * 2,
       height: Math.round(BASE_PILL_H * s) + pad * 2,
       pad,
     };
   }
-  const pad = Math.round(BASE_SHADOW_PAD * s);
+  const pad = Math.max(1, Math.round(BASE_SHADOW_PAD * s));
   const gap = Math.max(6, Math.round(10 * s));
   const tuneH = settingsOpen ? Math.round(BASE_TUNE_H * s) + gap : 0;
   const drawerH = drawerOpen ? Math.round(BASE_DRAWER_H * s) + gap : 0;
@@ -138,24 +148,68 @@ function clampToWorkArea(x, y, width, height, pad, wa) {
   };
 }
 
-function applyWindowLayout() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  const { width, height, pad } = computeOuterSize();
+function computeTargetBounds(scale = tracker.data.scale, collapsed = tracker.data.collapsed) {
+  const { width, height, pad } = computeOuterSize(scale, collapsed);
   const wa = resolveWorkArea();
-
   if (tracker.data.anchor_right === null || tracker.data.anchor_bottom === null) {
     tracker.data.anchor_right = wa.x + wa.width - SCREEN_MARGIN;
     tracker.data.anchor_bottom = wa.y + wa.height - SCREEN_MARGIN;
   }
-
   const rawX = tracker.data.anchor_right - width + pad;
   const rawY = tracker.data.anchor_bottom - height + pad;
   const { x, y } = clampToWorkArea(rawX, rawY, width, height, pad, wa);
-  mainWindow.setBounds({ x, y, width, height }, false);
+  return { x, y, width, height };
+}
+
+function applyWindowLayout(animate = false, fromScale = null, toScale = null, durationMs = 150) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  cancelBoundsAnim();
+  const target = computeTargetBounds();
+
+  if (!animate || !mainWindow.isVisible()) {
+    mainWindow.setBounds(target, false);
+    if (toScale !== null && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('scale-update', toScale);
+    }
+    return;
+  }
+
+  const start = mainWindow.getBounds();
+  const startAt = Date.now();
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  animTimer = setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      cancelBoundsAnim();
+      return;
+    }
+    const rawT = Math.min(1, (Date.now() - startAt) / Math.max(1, durationMs));
+    const ease = 1 - Math.pow(1 - rawT, 3);
+    mainWindow.setBounds(
+      {
+        x: Math.round(lerp(start.x, target.x, ease)),
+        y: Math.round(lerp(start.y, target.y, ease)),
+        width: Math.round(lerp(start.width, target.width, ease)),
+        height: Math.round(lerp(start.height, target.height, ease)),
+      },
+      false
+    );
+    if (fromScale !== null && toScale !== null) {
+      const curScale = Math.round(lerp(fromScale, toScale, ease) * 1000) / 1000;
+      mainWindow.webContents.send('scale-update', curScale);
+    }
+    if (rawT >= 1) {
+      cancelBoundsAnim();
+      mainWindow.setBounds(target, false);
+      if (toScale !== null) {
+        mainWindow.webContents.send('scale-update', toScale);
+      }
+    }
+  }, 16);
 }
 
 function saveCurrentAnchor() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
   const bounds = mainWindow.getBounds();
   const { pad } = computeOuterSize();
   tracker.data.anchor_right = bounds.x + bounds.width - pad;
@@ -190,6 +244,41 @@ function broadcastState() {
   }
 }
 
+function quitApp() {
+  isQuitting = true;
+  cancelBoundsAnim();
+  saveCurrentAnchor();
+  if (tracker) tracker.save();
+  app.quit();
+}
+
+function showAndFocusWindow(expandIfHidden = true) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (expandIfHidden) tracker.data.collapsed = false;
+    createWindow();
+    return;
+  }
+  if (!mainWindow.isVisible() || mainWindow.isMinimized()) {
+    if (expandIfHidden) tracker.data.collapsed = false;
+    applyWindowLayout(false);
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.setAlwaysOnTop(true, 'floating');
+    mainWindow.focus();
+    tracker.save();
+    broadcastState();
+    return;
+  }
+  saveCurrentAnchor();
+  tracker.data.collapsed = !tracker.data.collapsed;
+  applyWindowLayout(false);
+  tracker.save();
+  mainWindow.setAlwaysOnTop(true, 'floating');
+  mainWindow.show();
+  mainWindow.focus();
+  broadcastState();
+}
+
 function setupTray() {
   const pngBuf = createTrayIconPng(32);
   let icon = nativeImage.createFromBuffer(pngBuf);
@@ -212,11 +301,7 @@ function setupTray() {
       },
       {
         label: strings.trayQuit,
-        click: () => {
-          saveCurrentAnchor();
-          tracker.save();
-          app.quit();
-        },
+        click: () => quitApp(),
       },
     ]);
     tray.setContextMenu(menu);
@@ -224,14 +309,10 @@ function setupTray() {
   rebuildMenu();
 
   tray.on('click', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    saveCurrentAnchor();
-    tracker.data.collapsed = !tracker.data.collapsed;
-    applyWindowLayout();
-    tracker.save();
-    mainWindow.show();
-    mainWindow.focus();
-    broadcastState();
+    const now = Date.now();
+    if (now - lastTrayClickAt < 220) return;
+    lastTrayClickAt = now;
+    showAndFocusWindow(true);
   });
 }
 
@@ -263,7 +344,20 @@ function createWindow() {
   mainWindow.setAlwaysOnTop(true, 'floating');
   mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  applyWindowLayout();
+  applyWindowLayout(false);
+
+  mainWindow.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      saveCurrentAnchor();
+      tracker.save();
+      mainWindow.hide();
+    }
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
 
   mainWindow.webContents.on('did-finish-load', () => {
     broadcastState();
@@ -287,7 +381,7 @@ function registerIpc() {
   ipcMain.on('set-collapsed', (_e, collapsed) => {
     saveCurrentAnchor();
     tracker.data.collapsed = Boolean(collapsed);
-    applyWindowLayout();
+    applyWindowLayout(false);
     tracker.save();
     broadcastState();
   });
@@ -308,7 +402,7 @@ function registerIpc() {
     saveCurrentAnchor();
     settingsOpen = Boolean(payload.settingsOpen);
     drawerOpen = Boolean(payload.drawerOpen);
-    applyWindowLayout();
+    applyWindowLayout(true, null, null, 170);
   });
 
   ipcMain.on('dismiss-tip', () => {
@@ -319,23 +413,27 @@ function registerIpc() {
 
   ipcMain.on('step-scale', (_e, delta) => {
     saveCurrentAnchor();
-    const next = Math.round(Math.max(MIN_SCALE, Math.min(MAX_SCALE, tracker.data.scale + Number(delta))) * 100) / 100;
+    const prevScale = tracker.data.scale;
+    const next = Math.round(Math.max(MIN_SCALE, Math.min(MAX_SCALE, prevScale + Number(delta))) * 100) / 100;
+    if (next === prevScale) return;
     tracker.data.scale = next;
-    applyWindowLayout();
+    applyWindowLayout(true, prevScale, next, 130);
     tracker.save();
-    broadcastState();
   });
 
-  ipcMain.on('drag-start', (_e, { screenX, screenY }) => {
+  ipcMain.on('drag-start', () => {
     if (!mainWindow) return;
+    cancelBoundsAnim();
+    const pt = screen.getCursorScreenPoint();
     const b = mainWindow.getBounds();
-    dragState = { startX: screenX, startY: screenY, winX: b.x, winY: b.y };
+    dragState = { startX: pt.x, startY: pt.y, winX: b.x, winY: b.y };
   });
 
-  ipcMain.on('drag-move', (_e, { screenX, screenY }) => {
+  ipcMain.on('drag-move', () => {
     if (!dragState || !mainWindow) return;
-    const nx = Math.round(dragState.winX + (screenX - dragState.startX));
-    const ny = Math.round(dragState.winY + (screenY - dragState.startY));
+    const pt = screen.getCursorScreenPoint();
+    const nx = Math.round(dragState.winX + (pt.x - dragState.startX));
+    const ny = Math.round(dragState.winY + (pt.y - dragState.startY));
     mainWindow.setPosition(nx, ny, false);
   });
 
@@ -346,14 +444,16 @@ function registerIpc() {
     tracker.save();
   });
 
-  ipcMain.on('resize-start', (_e, { edge, screenX, screenY }) => {
+  ipcMain.on('resize-start', (_e, { edge }) => {
     if (!mainWindow || tracker.data.collapsed) return;
+    cancelBoundsAnim();
+    const pt = screen.getCursorScreenPoint();
     const b = mainWindow.getBounds();
     const { pad } = computeOuterSize();
     resizeState = {
       edge,
-      startX: screenX,
-      startY: screenY,
+      startX: pt.x,
+      startY: pt.y,
       startScale: tracker.data.scale,
       left: b.x + pad,
       top: b.y + pad,
@@ -364,10 +464,11 @@ function registerIpc() {
     };
   });
 
-  ipcMain.on('resize-move', (_e, { screenX, screenY }) => {
+  ipcMain.on('resize-move', () => {
     if (!resizeState || !mainWindow) return;
-    const dx = screenX - resizeState.startX;
-    const dy = screenY - resizeState.startY;
+    const pt = screen.getCursorScreenPoint();
+    const dx = pt.x - resizeState.startX;
+    const dy = pt.y - resizeState.startY;
     const { edge, startScale, visW, visH, left, right, top, bottom } = resizeState;
 
     const candidates = [];
@@ -377,8 +478,8 @@ function registerIpc() {
     else if (edge.includes('b')) candidates.push(startScale * Math.max(0.3, (visH + dy) / Math.max(1, visH)));
 
     const rawScale = candidates.length > 0 ? candidates.reduce((a, b) => a + b, 0) / candidates.length : startScale;
-    const nextScale = Math.round(Math.max(MIN_SCALE, Math.min(MAX_SCALE, rawScale)) * 100) / 100;
-    if (nextScale === tracker.data.scale) return;
+    const nextScale = Math.round(Math.max(MIN_SCALE, Math.min(MAX_SCALE, rawScale)) * 1000) / 1000;
+    if (Math.abs(nextScale - tracker.data.scale) < 0.002) return;
 
     tracker.data.scale = nextScale;
     const { width, height, pad } = computeOuterSize(nextScale, false);
@@ -398,14 +499,16 @@ function registerIpc() {
     const wa = resolveWorkArea();
     const pos = clampToWorkArea(visX - pad, visY - pad, width, height, pad, wa);
     mainWindow.setBounds({ x: pos.x, y: pos.y, width, height }, false);
-    broadcastState();
+    mainWindow.webContents.send('scale-update', nextScale);
   });
 
   ipcMain.on('resize-end', () => {
     if (!resizeState) return;
     resizeState = null;
+    tracker.data.scale = Math.round(tracker.data.scale * 100) / 100;
     saveCurrentAnchor();
     tracker.save();
+    broadcastState();
   });
 
   ipcMain.on('open-context-menu', () => {
@@ -416,7 +519,7 @@ function registerIpc() {
         click: () => {
           saveCurrentAnchor();
           tracker.data.collapsed = !tracker.data.collapsed;
-          applyWindowLayout();
+          applyWindowLayout(false);
           tracker.save();
           broadcastState();
         },
@@ -427,18 +530,14 @@ function registerIpc() {
           const wa = screen.getPrimaryDisplay().workArea;
           tracker.data.anchor_right = wa.x + wa.width - SCREEN_MARGIN;
           tracker.data.anchor_bottom = wa.y + wa.height - SCREEN_MARGIN;
-          applyWindowLayout();
+          applyWindowLayout(true, null, null, 160);
           tracker.save();
         },
       },
       { type: 'separator' },
       {
         label: strings.trayQuit,
-        click: () => {
-          saveCurrentAnchor();
-          tracker.save();
-          app.quit();
-        },
+        click: () => quitApp(),
       },
     ]);
     menu.popup({ window: mainWindow });
@@ -446,12 +545,18 @@ function registerIpc() {
 }
 
 app.on('second-instance', () => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    tracker.data.collapsed = false;
+    createWindow();
+    return;
+  }
   saveCurrentAnchor();
   tracker.data.collapsed = false;
-  applyWindowLayout();
+  applyWindowLayout(false);
   tracker.save();
+  if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
+  mainWindow.setAlwaysOnTop(true, 'floating');
   mainWindow.focus();
   broadcastState();
 });
@@ -486,11 +591,13 @@ app.whenReady().then(() => {
     broadcastState();
   }, 1000);
 
-  screen.on('display-removed', () => applyWindowLayout());
-  screen.on('display-metrics-changed', () => applyWindowLayout());
+  screen.on('display-removed', () => applyWindowLayout(false));
+  screen.on('display-metrics-changed', () => applyWindowLayout(false));
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
+  cancelBoundsAnim();
   if (tickInterval) clearInterval(tickInterval);
   if (tracker) {
     saveCurrentAnchor();

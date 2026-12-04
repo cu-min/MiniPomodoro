@@ -22,7 +22,7 @@
 
 - **Automatic Work Tracking** — Counts active work time while you use your computer; pauses automatically after `5m` of inactivity (configurable) and resumes when you return.
 - **Silent Break Timer** — One-click `10m` break countdown with zero sounds or pop-ups, returning seamlessly to tracking when done.
-- **Hourly & Weekly Visuals** — Click **Today** for an hourly focus timeline (`8:00–18:00`, auto-extending) or **Week** for a 7-day Mon–Sun bar chart.
+- **Hourly & Weekly Visuals** — Click **Today** for a live rolling hourly focus timeline (adapts to the current time of day & active hours) or **Week** for a 7-day Mon–Sun bar chart.
 - **Floating Glass Widget** — Always-on-top translucent dark glass with adjustable opacity (`45%–100%`), collapses into a flat capsule pill, resizes from any edge or corner, and adapts to your OS language (`EN / 中文 / 日本語 / 한국어 / ES / FR`).
 - **Local & Private** — 100% offline JSON storage, zero accounts, zero telemetry. Right-click the tray icon for **Launch at login** or **Quit**.
 

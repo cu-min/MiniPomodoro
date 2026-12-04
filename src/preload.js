@@ -9,6 +9,11 @@ contextBridge.exposeInMainWorld('deskFocus', {
     ipcRenderer.on('state-update', wrapped);
     return () => ipcRenderer.removeListener('state-update', wrapped);
   },
+  onScale: (handler) => {
+    const wrapped = (_event, scale) => handler(scale);
+    ipcRenderer.on('scale-update', wrapped);
+    return () => ipcRenderer.removeListener('scale-update', wrapped);
+  },
   resumeWork: () => ipcRenderer.send('action-work'),
   toggleRest: () => ipcRenderer.send('action-rest'),
   setCollapsed: (collapsed) => ipcRenderer.send('set-collapsed', Boolean(collapsed)),
@@ -17,11 +22,11 @@ contextBridge.exposeInMainWorld('deskFocus', {
   setLayoutPanels: (settingsOpen, drawerOpen) => ipcRenderer.send('set-layout-panels', { settingsOpen: Boolean(settingsOpen), drawerOpen: Boolean(drawerOpen) }),
   dismissTip: () => ipcRenderer.send('dismiss-tip'),
   stepScale: (delta) => ipcRenderer.send('step-scale', delta),
-  dragStart: (screenX, screenY) => ipcRenderer.send('drag-start', { screenX, screenY }),
-  dragMove: (screenX, screenY) => ipcRenderer.send('drag-move', { screenX, screenY }),
+  dragStart: () => ipcRenderer.send('drag-start'),
+  dragMove: () => ipcRenderer.send('drag-move'),
   dragEnd: () => ipcRenderer.send('drag-end'),
-  resizeStart: (edge, screenX, screenY) => ipcRenderer.send('resize-start', { edge, screenX, screenY }),
-  resizeMove: (screenX, screenY) => ipcRenderer.send('resize-move', { screenX, screenY }),
+  resizeStart: (edge) => ipcRenderer.send('resize-start', { edge }),
+  resizeMove: () => ipcRenderer.send('resize-move'),
   resizeEnd: () => ipcRenderer.send('resize-end'),
   openContextMenu: () => ipcRenderer.send('open-context-menu'),
 });

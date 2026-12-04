@@ -63,7 +63,8 @@ test('defaults, work accumulation, hourly buckets, and persistence', () => {
 
     const hours = new Map(t.todayHourlyBreakdown().map((h) => [h.hour, h.seconds]));
     assert.equal(hours.get(14), 65);
-    assert.ok(hours.has(8) && hours.has(18));
+    assert.equal(Math.min(...hours.keys()), 7);
+    assert.equal(Math.max(...hours.keys()), 14);
 
     t.setThresholds(7, 12);
     t.data.opacity = 0.65;
@@ -215,5 +216,51 @@ test('legacy data.json migrates automatically and tray icon produces valid PNG',
     assert.equal(resolveLocale('de-DE').working, 'Work');
   } finally {
     env.cleanup();
+  }
+});
+
+test('dynamic hourly window adapts to midnight, noon, and active workday span', () => {
+  // 00:44 AM: hour 0 focus must be visible immediately (0:00–5:00), never clipped off
+  const envMidnight = makeEnv(new Date(2026, 11, 5, 0, 44, 0));
+  try {
+    const t = envMidnight.makeTracker();
+    for (let i = 0; i < 60; i++) {
+      envMidnight.advance(1);
+      t.tick();
+    }
+    const bars = t.todayHourlyBreakdown();
+    assert.deepEqual(bars.map((b) => b.hour), [0, 1, 2, 3, 4, 5]);
+    assert.equal(bars[0].seconds, 60);
+    assert.equal(bars[0].isCurrent, true);
+  } finally {
+    envMidnight.cleanup();
+  }
+
+  // 12:30 PM: rolling 8-hour window (5:00–12:00)
+  const envNoon = makeEnv(new Date(2026, 11, 5, 12, 30, 0));
+  try {
+    const t = envNoon.makeTracker();
+    envNoon.advance(1);
+    t.tick();
+    const bars = t.todayHourlyBreakdown();
+    assert.deepEqual(bars.map((b) => b.hour), [5, 6, 7, 8, 9, 10, 11, 12]);
+  } finally {
+    envNoon.cleanup();
+  }
+
+  // 17:30 PM with earlier work at 9:00: expands to include 9..17
+  const envLate = makeEnv(new Date(2026, 11, 5, 9, 10, 0));
+  try {
+    const t = envLate.makeTracker();
+    for (let i = 0; i < 10; i++) {
+      envLate.advance(1);
+      t.tick();
+    }
+    envLate.setDate(new Date(2026, 11, 5, 17, 30, 0));
+    const bars = t.todayHourlyBreakdown();
+    assert.equal(bars[0].hour, 9);
+    assert.equal(bars[bars.length - 1].hour, 17);
+  } finally {
+    envLate.cleanup();
   }
 });

@@ -22,7 +22,7 @@
 
 - **Registro automático** — Cuenta tu tiempo activo mientras usas el equipo; se pausa tras `5m` de inactividad (configurable) y se reanuda al volver.
 - **Pausa silenciosa** — Cuenta regresiva de `10m` en un clic, sin sonidos ni ventanas emergentes, volviendo al trabajo automáticamente.
-- **Estadísticas por hora y semana** — Haz clic en **Hoy** para ver la línea temporal por horas (`8:00–18:00`) o en **Sem.** para el gráfico de lunes a domingo.
+- **Estadísticas por hora y semana** — Haz clic en **Hoy** para ver una línea temporal dinámica por horas (adaptada a la hora actual y tus horas activas) o en **Sem.** para el gráfico de lunes a domingo.
 - **Widget flotante translúcido** — Siempre visible con opacidad ajustable (`45%–100%`), modo cápsula compacta, redimensionado desde cualquier borde o esquina e idioma automático según el sistema.
 - **100% local y privado** — Guardado local en JSON, sin cuentas ni telemetría. Menú de bandeja con solo **Iniciar con el sistema** y **Salir**.
 

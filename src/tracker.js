@@ -75,18 +75,22 @@ class FocusTracker {
       .filter(([, sec]) => sec > 0)
       .map(([h]) => Number(h));
 
-    let startH = Math.min(8, ...activeHours);
-    let endH = Math.max(18, ...activeHours);
-    if (this.state === WorkState.WORKING) {
-      startH = Math.min(startH, currentHour);
-      endH = Math.max(endH, currentHour);
-    }
-    if (endH - startH > 15) {
-      startH = Math.max(0, endH - 15);
+    const endH = activeHours.length ? Math.max(currentHour, ...activeHours) : currentHour;
+    let startH;
+    let finalEndH = endH;
+    if (endH < 7) {
+      // Early morning (0:00–6:59): anchor at midnight so 0:00/1:00 focus always shows immediately.
+      startH = 0;
+      finalEndH = Math.max(endH, 5);
+    } else {
+      // Rolling 8-hour window ending at current hour, expanding up to 12h for earlier active work today.
+      const rollingStart = endH - 7;
+      const earliestActive = activeHours.length ? Math.min(...activeHours) : rollingStart;
+      startH = Math.max(0, Math.max(endH - 11, Math.min(rollingStart, earliestActive)));
     }
 
     const list = [];
-    for (let h = startH; h <= endH; h++) {
+    for (let h = startH; h <= finalEndH; h++) {
       list.push({
         hour: h,
         seconds: hourMap[String(h)] || 0,

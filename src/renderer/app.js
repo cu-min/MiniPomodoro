@@ -46,6 +46,7 @@
   let lastSubKey = '';
   let lastRestMode = null;
   let tipTimeout = null;
+  let morphingMode = false;
 
   function formatHms(sec) {
     const s = Math.max(0, Math.floor(sec));
@@ -237,8 +238,19 @@
     document.documentElement.style.setProperty('--s', String(state.scale || 1));
     document.documentElement.style.setProperty('--glass-a', String(state.opacity || 0.84));
 
-    $('pill').classList.toggle('hidden', !state.collapsed);
-    $('cardShell').classList.toggle('hidden', state.collapsed);
+    const pillEl = $('pill');
+    const cardShellEl = $('cardShell');
+    pillEl.classList.remove('morph-out');
+    cardShellEl.classList.remove('morph-out');
+    pillEl.classList.toggle('hidden', !state.collapsed);
+    cardShellEl.classList.toggle('hidden', state.collapsed);
+
+    if (prevCollapsed !== null && prevCollapsed !== state.collapsed) {
+      const incoming = state.collapsed ? pillEl : cardShellEl;
+      incoming.classList.remove('morph-in');
+      void incoming.offsetWidth;
+      incoming.classList.add('morph-in');
+    }
 
     const isResting = state.state === 'resting';
     const isWorking = state.state === 'working';
@@ -304,7 +316,6 @@
       $('heroSub').innerHTML = subHtml;
     }
     $('pillTime').textContent = pillTime;
-    $('pillProgress').style.width = `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;
 
     updateRing(progress, isResting, isAway);
 
@@ -351,8 +362,20 @@
     syncPanels();
   });
 
+  function requestModeSwitch(targetCollapsed) {
+    if (morphingMode) return;
+    morphingMode = true;
+    const outgoing = targetCollapsed ? $('cardShell') : $('pill');
+    outgoing.classList.remove('morph-in');
+    outgoing.classList.add('morph-out');
+    setTimeout(() => {
+      morphingMode = false;
+      window.deskFocus?.setCollapsed(targetCollapsed);
+    }, 110);
+  }
+
   $('btnCollapse').addEventListener('click', () => {
-    window.deskFocus?.setCollapsed(true);
+    requestModeSwitch(true);
   });
 
   $('btnWork').addEventListener('click', (e) => {
@@ -437,8 +460,9 @@
     window.deskFocus?.openContextMenu();
   });
 
-  // 8-Direction Edge/Corner Resizing
+  // 8-Direction Edge/Corner Resizing (RAF-throttled, DIP cursor tracked in main process)
   let activeResizeEdge = '';
+  let resizeRaf = 0;
   document.querySelectorAll('.rz').forEach((el) => {
     el.addEventListener('mouseenter', () => $('card').classList.add('resizing-hover'));
     el.addEventListener('mouseleave', () => {
@@ -448,16 +472,23 @@
       if (e.button !== 0) return;
       activeResizeEdge = el.dataset.edge;
       el.setPointerCapture(e.pointerId);
-      window.deskFocus?.resizeStart(activeResizeEdge, e.screenX, e.screenY);
+      window.deskFocus?.resizeStart(activeResizeEdge);
       e.stopPropagation();
     });
-    el.addEventListener('pointermove', (e) => {
-      if (!activeResizeEdge) return;
-      window.deskFocus?.resizeMove(e.screenX, e.screenY);
+    el.addEventListener('pointermove', () => {
+      if (!activeResizeEdge || resizeRaf) return;
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        if (activeResizeEdge) window.deskFocus?.resizeMove();
+      });
     });
     el.addEventListener('pointerup', (e) => {
       if (!activeResizeEdge) return;
       activeResizeEdge = '';
+      if (resizeRaf) {
+        cancelAnimationFrame(resizeRaf);
+        resizeRaf = 0;
+      }
       $('card').classList.remove('resizing-hover');
       try { el.releasePointerCapture(e.pointerId); } catch {}
       window.deskFocus?.resizeEnd();
@@ -469,6 +500,7 @@
   let dragMoved = false;
   let dragStartX = 0;
   let dragStartY = 0;
+  let dragRaf = 0;
 
   window.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || activeResizeEdge) return;
@@ -477,7 +509,7 @@
     dragMoved = false;
     dragStartX = e.screenX;
     dragStartY = e.screenY;
-    window.deskFocus?.dragStart(e.screenX, e.screenY);
+    window.deskFocus?.dragStart();
   });
 
   window.addEventListener('pointermove', (e) => {
@@ -485,8 +517,11 @@
     if (!dragMoved && Math.hypot(e.screenX - dragStartX, e.screenY - dragStartY) > 5) {
       dragMoved = true;
     }
-    if (dragMoved) {
-      window.deskFocus?.dragMove(e.screenX, e.screenY);
+    if (dragMoved && !dragRaf) {
+      dragRaf = requestAnimationFrame(() => {
+        dragRaf = 0;
+        if (dragging && dragMoved) window.deskFocus?.dragMove();
+      });
     }
   });
 
@@ -495,9 +530,13 @@
     const wasDrag = dragMoved;
     dragging = false;
     dragMoved = false;
+    if (dragRaf) {
+      cancelAnimationFrame(dragRaf);
+      dragRaf = 0;
+    }
     window.deskFocus?.dragEnd();
     if (!wasDrag && currentState?.collapsed) {
-      window.deskFocus?.setCollapsed(false);
+      requestModeSwitch(false);
     }
   });
 
@@ -518,6 +557,10 @@
 
   if (window.deskFocus) {
     window.deskFocus.onState(render);
+    window.deskFocus.onScale?.((scale) => {
+      if (currentState) currentState.scale = scale;
+      document.documentElement.style.setProperty('--s', String(scale || 1));
+    });
     window.deskFocus.getState().then(render);
   }
 })();
