@@ -1,0 +1,32 @@
+{
+  "name": "minipomodoro-desk",
+  "version": "2.0.0",
+  "description": "Minimalist cross-platform desktop work-time tracker & silent break widget (Node.js + Electron)",
+  "main": "src/main.js",
+  "bin": {
+    "minipomodoro": "bin/minipomodoro.js"
+  },
+  "scripts": {
+    "start": "node bin/minipomodoro.js",
+    "dev": "node bin/minipomodoro.js --attach",
+    "test": "node --test test/tracker.test.js",
+    "postinstall": "node scripts/postinstall.js"
+  },
+  "keywords": [
+    "pomodoro",
+    "focus",
+    "desktop-widget",
+    "time-tracker",
+    "electron",
+    "cross-platform",
+    "minimalist"
+  ],
+  "author": "cu-min",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "electron": "^35.0.0"
+  }
+}

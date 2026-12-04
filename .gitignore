@@ -1,8 +1,9 @@
+node_modules/
 __pycache__/
 *.py[cod]
 *.tmp
 *.lnk
+*.log
+.DS_Store
 data.json
-index.html
-.venv/
-venv/
+/index.html

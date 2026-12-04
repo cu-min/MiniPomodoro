@@ -1,42 +1,53 @@
-# MiniPomodoro
+<h1 align="center">MiniPomodoro</h1>
 
-一款极简、静默、挂在 Windows 桌面角落的 **工作时长自动记录器 + 极简番茄休息钟**（Python + PySide6）。
+<p align="center">
+  <b>Minimalist cross-platform desktop focus tracker & silent break widget.</b><br/>
+  Auto-tracks real active work time · One-click silent break · Runs on Windows, macOS & Linux via Node.js.
+</p>
 
-无需每次手动点「开始」：只要操作电脑就自动累计工作时长，长时间无操作自动暂停并扣除发呆空档；需要喘口气时一键进入 10 分钟静默休息倒计时。
+<p align="center">
+  <b>English</b> ·
+  <a href="./README.zh-CN.md">简体中文</a> ·
+  <a href="./README.ja.md">日本語</a> ·
+  <a href="./README.ko.md">한국어</a> ·
+  <a href="./README.es.md">Español</a> ·
+  <a href="./README.fr.md">Français</a>
+</p>
 
-![MiniPomodoro Preview](assets/preview.png)
+<p align="center">
+  <img src="./assets/preview.png" alt="MiniPomodoro preview" width="840" />
+</p>
 
-## 核心功能
+## Features
 
-- **自动统计工作时长**：基于 Windows 原生 `GetLastInputInfo` 检测全局键鼠活动，默认 **5 分钟无操作自动暂停**，回来操作自动恢复。
-- **今日时段 & 本周统计**：
-  - 点击 **「今日」**：下拉展开今日按小时专注柱状图（默认 `8:00–18:00`，自动兼容更早/更晚时段），悬停查看每小时分钟数。
-  - 点击 **「本周」**：下拉展开周一至周日 7 天专注统计。
-- **极简番茄休息钟**：一键 **「休息 10m」** 进入翠绿静默倒计时，无吵闹提示音，到点自动恢复工作检测。
-- **高颜值桌面悬浮体验**：
-  - 支持在 **深色磨砂卡片** 与 **扁平悬浮小标签** 之间一键切换，默认停靠右下角并记住位置。
-  - 直接拖拽卡片 **四边 / 四角** 自由缩放大小，右上角设置可调「离开 (无操作暂停)」「休息」时长与玻璃透明度。
-  - 系统托盘右键仅保留 **开机自启** 与 **退出**，安静不打扰。
+- **Automatic Work Tracking** — Counts active work time while you use your computer; pauses automatically after `5m` of inactivity (configurable) and resumes when you return.
+- **Silent Break Timer** — One-click `10m` break countdown with zero sounds or pop-ups, returning seamlessly to tracking when done.
+- **Hourly & Weekly Visuals** — Click **Today** for an hourly focus timeline (`8:00–18:00`, auto-extending) or **Week** for a 7-day Mon–Sun bar chart.
+- **Floating Glass Widget** — Always-on-top translucent dark glass with adjustable opacity (`45%–100%`), collapses into a flat capsule pill, resizes from any edge or corner, and adapts to your OS language (`EN / 中文 / 日本語 / 한국어 / ES / FR`).
+- **Local & Private** — 100% offline JSON storage, zero accounts, zero telemetry. Right-click the tray icon for **Launch at login** or **Quit**.
 
-## 极简部署与运行
+## Quick Start
 
-环境要求：Windows 10 / 11 + Python 3.10+
+Requires [Node.js 18+](https://nodejs.org/).
 
 ```bash
 git clone https://github.com/cu-min/MiniPomodoro.git
 cd MiniPomodoro
-pip install -r requirements.txt
-pythonw app.pyw
+npm install
+npm start
 ```
 
-或者直接双击目录中的 **`启动桌面时钟.bat`** 运行（无黑框后台常驻）。
+Or launch directly:
+- **Windows**: Double-click `start.bat` (auto-installs on first run)
+- **macOS / Linux**: Run `./start.sh`
+- **Global CLI**: `npm i -g .` then run `minipomodoro` anywhere
 
-## 运行测试
+## Verification
 
 ```bash
-python -m unittest test_tracker.py -v
+npm test
 ```
 
 ## License
 
-[MIT](LICENSE)
+[MIT](./LICENSE)
