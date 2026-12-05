@@ -18,6 +18,7 @@ const BASE_DRAWER_H = 166;
 const BASE_PILL_PAD = 2;
 const BASE_PILL_W = 162;
 const BASE_PILL_H = 38;
+const PILL_BTN_Y_OFFSET = 11; // Aligns pill expand-arrow center (19) with card collapse-button center (30)
 const SCREEN_MARGIN = 18;
 
 const gotLock = app.requestSingleInstanceLock();
@@ -27,6 +28,7 @@ if (!gotLock) {
 
 let mainWindow = null;
 let tray = null;
+let rebuildTrayMenu = null;
 let tracker = null;
 let tickInterval = null;
 let strings = resolveLocale('en');
@@ -125,8 +127,9 @@ function computeOuterSize(scale = tracker.data.scale, collapsed = tracker.data.c
 }
 
 function resolveWorkArea() {
-  if (tracker.data.anchor_right !== null && tracker.data.anchor_bottom !== null) {
-    const probe = { x: tracker.data.anchor_right - 40, y: tracker.data.anchor_bottom - 20 };
+  if (tracker.data.anchor_right !== null && (tracker.data.anchor_top !== null || tracker.data.anchor_bottom !== null)) {
+    const probeY = tracker.data.anchor_top !== null ? tracker.data.anchor_top + 20 : tracker.data.anchor_bottom - 20;
+    const probe = { x: tracker.data.anchor_right - 40, y: probeY };
     const displays = screen.getAllDisplays();
     const matched = displays.find((d) => {
       const wa = d.workArea;
@@ -149,14 +152,24 @@ function clampToWorkArea(x, y, width, height, pad, wa) {
 }
 
 function computeTargetBounds(scale = tracker.data.scale, collapsed = tracker.data.collapsed) {
-  const { width, height, pad } = computeOuterSize(scale, collapsed);
+  const s = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
+  const { width, height, pad } = computeOuterSize(s, collapsed);
   const wa = resolveWorkArea();
-  if (tracker.data.anchor_right === null || tracker.data.anchor_bottom === null) {
+  if (tracker.data.anchor_right === null) {
     tracker.data.anchor_right = wa.x + wa.width - SCREEN_MARGIN;
-    tracker.data.anchor_bottom = wa.y + wa.height - SCREEN_MARGIN;
+  }
+  if (tracker.data.anchor_top === null) {
+    const cardOuter = computeOuterSize(s, false);
+    const cardVisH = cardOuter.height - cardOuter.pad * 2;
+    if (tracker.data.anchor_bottom !== null) {
+      tracker.data.anchor_top = tracker.data.anchor_bottom - cardVisH;
+    } else {
+      tracker.data.anchor_top = wa.y + wa.height - SCREEN_MARGIN - cardVisH;
+    }
   }
   const rawX = tracker.data.anchor_right - width + pad;
-  const rawY = tracker.data.anchor_bottom - height + pad;
+  const visTop = collapsed ? tracker.data.anchor_top + Math.round(PILL_BTN_Y_OFFSET * s) : tracker.data.anchor_top;
+  const rawY = visTop - pad;
   const { x, y } = clampToWorkArea(rawX, rawY, width, height, pad, wa);
   return { x, y, width, height };
 }
@@ -211,8 +224,11 @@ function applyWindowLayout(animate = false, fromScale = null, toScale = null, du
 function saveCurrentAnchor() {
   if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
   const bounds = mainWindow.getBounds();
+  const s = Math.max(MIN_SCALE, Math.min(MAX_SCALE, tracker.data.scale));
   const { pad } = computeOuterSize();
   tracker.data.anchor_right = bounds.x + bounds.width - pad;
+  const visTop = bounds.y + pad;
+  tracker.data.anchor_top = tracker.data.collapsed ? visTop - Math.round(PILL_BTN_Y_OFFSET * s) : visTop;
   tracker.data.anchor_bottom = bounds.y + bounds.height - pad;
 }
 
@@ -252,21 +268,40 @@ function quitApp() {
   app.quit();
 }
 
-function showAndFocusWindow(expandIfHidden = true) {
+function isWindowVisible() {
+  return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
+}
+
+function hideToTray() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  cancelBoundsAnim();
+  saveCurrentAnchor();
+  tracker.save();
+  mainWindow.hide();
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+
+function showWidget(expand = false) {
   if (!mainWindow || mainWindow.isDestroyed()) {
-    if (expandIfHidden) tracker.data.collapsed = false;
+    if (expand) tracker.data.collapsed = false;
     createWindow();
+    if (rebuildTrayMenu) rebuildTrayMenu();
     return;
   }
-  if (!mainWindow.isVisible() || mainWindow.isMinimized()) {
-    if (expandIfHidden) tracker.data.collapsed = false;
-    applyWindowLayout(false);
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.setAlwaysOnTop(true, 'floating');
-    mainWindow.focus();
-    tracker.save();
-    broadcastState();
+  if (expand) tracker.data.collapsed = false;
+  applyWindowLayout(false);
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.setAlwaysOnTop(true, 'floating');
+  mainWindow.focus();
+  tracker.save();
+  broadcastState();
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+
+function showAndFocusWindow(expandIfHidden = true) {
+  if (!isWindowVisible()) {
+    showWidget(expandIfHidden);
     return;
   }
   saveCurrentAnchor();
@@ -288,15 +323,23 @@ function setupTray() {
   tray = new Tray(icon);
   tray.setToolTip('MiniPomodoro');
 
-  const rebuildMenu = () => {
+  rebuildTrayMenu = () => {
+    const visible = isWindowVisible();
     const menu = Menu.buildFromTemplate([
+      {
+        label: visible ? strings.trayHide : strings.trayShow,
+        click: () => {
+          if (isWindowVisible()) hideToTray();
+          else showWidget(false);
+        },
+      },
       {
         label: strings.trayAutostart,
         type: 'checkbox',
         checked: isAutostartEnabled(),
         click: (item) => {
           setAutostartEnabled(item.checked);
-          rebuildMenu();
+          rebuildTrayMenu();
         },
       },
       {
@@ -306,7 +349,7 @@ function setupTray() {
     ]);
     tray.setContextMenu(menu);
   };
-  rebuildMenu();
+  rebuildTrayMenu();
 
   tray.on('click', () => {
     const now = Date.now();
@@ -346,12 +389,18 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   applyWindowLayout(false);
 
+  mainWindow.on('show', () => {
+    if (rebuildTrayMenu) rebuildTrayMenu();
+  });
+
+  mainWindow.on('hide', () => {
+    if (rebuildTrayMenu) rebuildTrayMenu();
+  });
+
   mainWindow.on('close', (e) => {
     if (!isQuitting) {
       e.preventDefault();
-      saveCurrentAnchor();
-      tracker.save();
-      mainWindow.hide();
+      hideToTray();
     }
   });
 
@@ -361,6 +410,7 @@ function createWindow() {
 
   mainWindow.webContents.on('did-finish-load', () => {
     broadcastState();
+    if (rebuildTrayMenu) rebuildTrayMenu();
   });
 }
 
@@ -528,11 +578,18 @@ function registerIpc() {
         label: strings.ctxResetPos,
         click: () => {
           const wa = screen.getPrimaryDisplay().workArea;
+          const cardOuter = computeOuterSize(tracker.data.scale, false);
+          const cardVisH = cardOuter.height - cardOuter.pad * 2;
           tracker.data.anchor_right = wa.x + wa.width - SCREEN_MARGIN;
+          tracker.data.anchor_top = wa.y + wa.height - SCREEN_MARGIN - cardVisH;
           tracker.data.anchor_bottom = wa.y + wa.height - SCREEN_MARGIN;
           applyWindowLayout(true, null, null, 160);
           tracker.save();
         },
+      },
+      {
+        label: strings.trayHide,
+        click: () => hideToTray(),
       },
       { type: 'separator' },
       {

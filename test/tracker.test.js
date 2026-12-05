@@ -208,12 +208,21 @@ test('legacy data.json migrates automatically and tray icon produces valid PNG',
     assert.equal(t.weekBreakdown().length, 7);
     assert.equal(t.weekBreakdown()[0].dayIndex, 0);
     assert.equal(resolveLocale('en-US').working, 'Work');
+    assert.equal(resolveLocale('en-US').trayHide, 'Hide to tray');
     assert.equal(resolveLocale('zh-CN').working, '工作中');
+    assert.equal(resolveLocale('zh-CN').trayHide, '隐藏到托盘');
     assert.equal(resolveLocale('ja-JP').working, '作業中');
     assert.equal(resolveLocale('ko-KR').working, '작업');
     assert.equal(resolveLocale('es-ES').working, 'Activo');
     assert.equal(resolveLocale('fr-FR').working, 'Actif');
     assert.equal(resolveLocale('de-DE').working, 'Work');
+
+    t.data.anchor_right = 1880;
+    t.data.anchor_top = 520;
+    t.save();
+    const tReload = env.makeTracker();
+    assert.equal(tReload.data.anchor_right, 1880);
+    assert.equal(tReload.data.anchor_top, 520);
   } finally {
     env.cleanup();
   }

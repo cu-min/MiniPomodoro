@@ -42,6 +42,7 @@ function defaultData() {
     idle_minutes: DEFAULT_IDLE_MINUTES,
     break_minutes: DEFAULT_BREAK_MINUTES,
     anchor_right: null,
+    anchor_top: null,
     anchor_bottom: null,
     collapsed: false,
     scale: DEFAULT_SCALE,
@@ -85,9 +86,13 @@ function sanitizeData(raw) {
   if (typeof raw.break_minutes === 'number' && Number.isFinite(raw.break_minutes)) {
     data.break_minutes = Math.max(1, Math.min(60, Math.round(raw.break_minutes)));
   }
-  if (typeof raw.anchor_right === 'number' && Number.isFinite(raw.anchor_right) &&
-      typeof raw.anchor_bottom === 'number' && Number.isFinite(raw.anchor_bottom)) {
+  if (typeof raw.anchor_right === 'number' && Number.isFinite(raw.anchor_right)) {
     data.anchor_right = Math.round(raw.anchor_right);
+  }
+  if (typeof raw.anchor_top === 'number' && Number.isFinite(raw.anchor_top)) {
+    data.anchor_top = Math.round(raw.anchor_top);
+  }
+  if (typeof raw.anchor_bottom === 'number' && Number.isFinite(raw.anchor_bottom)) {
     data.anchor_bottom = Math.round(raw.anchor_bottom);
   }
   if (typeof raw.collapsed === 'boolean') {
