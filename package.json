@@ -1,6 +1,6 @@
 {
   "name": "minipomodoro-desk",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "Minimalist cross-platform desktop work-time tracker & silent break widget (Node.js + Electron)",
   "main": "src/main.js",
   "bin": {

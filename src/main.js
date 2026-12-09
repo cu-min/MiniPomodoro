@@ -368,7 +368,11 @@ function createWindow() {
     minHeight: 1,
     frame: false,
     transparent: true,
+    thickFrame: false,
+    roundedCorners: false,
     hasShadow: false,
+    show: false,
+    autoHideMenuBar: true,
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: false,
@@ -384,10 +388,18 @@ function createWindow() {
     },
   });
 
+  mainWindow.setMenu(null);
   mainWindow.setAlwaysOnTop(true, 'floating');
   mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   applyWindowLayout(false);
+
+  mainWindow.once('ready-to-show', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    applyWindowLayout(false);
+    mainWindow.show();
+    if (rebuildTrayMenu) rebuildTrayMenu();
+  });
 
   mainWindow.on('show', () => {
     if (rebuildTrayMenu) rebuildTrayMenu();
